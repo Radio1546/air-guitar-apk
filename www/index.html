@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Air Guitar Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #07090f; color: #e8eefc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #app { position: relative; width: 100%; height: 100%; }
+    video {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; transform: scaleX(-1); opacity: 0.42;
+    }
+    canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      transform: scaleX(-1); pointer-events: none;
+    }
+    #hud {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      z-index: 10;
+    }
+    .btn {
+      background: rgba(18, 25, 42, 0.82);
+      border: 1px solid rgba(110, 168, 254, 0.45);
+      color: #eef4ff; padding: 9px 13px; border-radius: 10px;
+      font-size: 13px; font-weight: 700; letter-spacing: 0.4px;
+      backdrop-filter: blur(8px); cursor: pointer;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn.active {
+      background: rgba(34, 197, 94, 0.28);
+      border-color: #4ade80; color: #bbf7d0;
+    }
+    .btn.warn {
+      border-color: rgba(248, 113, 113, 0.55); color: #fecaca;
+    }
+    #status {
+      margin-left: auto; font-size: 12px; color: #93c5fd;
+      background: rgba(10, 15, 28, 0.72); padding: 6px 10px;
+      border-radius: 8px; border: 1px solid rgba(147, 197, 253, 0.25);
+    }
+    #startOverlay {
+      position: absolute; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #111936 0%, #06080e 100%);
+      padding: 24px; text-align: center; gap: 16px;
+    }
+    #startOverlay h1 { font-size: 26px; letter-spacing: 1px; color: #60a5fa; }
+    #startOverlay p { max-width: 360px; font-size: 14px; line-height: 1.5; color: #cbd5e1; }
+    #startBtn {
+      padding: 14px 28px; font-size: 16px; border-radius: 14px;
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      border: none; color: #fff; font-weight: 800;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.45);
+    }
+    #updateModal {
+      position: absolute; inset: 0; z-index: 30;
+      display: none; flex-direction: column; gap: 10px;
+      background: rgba(5, 8, 16, 0.96); padding: 16px;
+    }
+    #updateModal.open { display: flex; }
+    #codeInput {
+      flex: 1; width: 100%; background: #0d1324; color: #a5f3fc;
+      border: 1px solid #334155; border-radius: 10px; padding: 10px;
+      font-family: monospace; font-size: 12px; resize: none;
+    }
+    .modalRow { display: flex; gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <video id="video" playsinline autoplay muted></video>
+  <canvas id="canvas"></canvas>
+
+  <div id="hud">
+    <button class="btn" id="camBtn">WIDE CAM</button>
+    <button class="btn" id="loopBtn">LOOP: OFF</button>
+    <button class="btn warn" id="clearBtn">CLEAR</button>
+    <button class="btn" id="updateBtn">UPDATE</button>
+    <div id="status">Готов к запуску</div>
+  </div>
+
+  <div id="startOverlay">
+    <h1>AIR GUITAR STUDIO</h1>
+    <p>Соедини большой и указательный пальцы обеих рук и растяни струну. Задевай струны средним пальцем, тяни вверх/вниз для вибрато.</p>
+    <button id="startBtn">ЗАПУСТИТЬ СТУДИЮ</button>
+  </div>
+
+  <div id="updateModal">
+    <div style="font-weight:700; color:#93c5fd;">Вставь новый HTML-код приложения:</div>
+    <textarea id="codeInput" placeholder="<!DOCTYPE html>..."></textarea>
+    <div class="modalRow">
+      <button class="btn active" id="applyUpdateBtn">СОХРАНИТЬ И ПЕРЕЗАГРУЗИТЬ</button>
+      <button class="btn warn" id="resetUpdateBtn">СБРОС К ОРИГИНАЛУ</button>
+      <button class="btn" id="closeUpdateBtn">ЗАКРЫТЬ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Проверка кастомного обновления в localStorage
+  (function checkCustomBuild() {
+    const saved = localStorage.getItem("AIR_GUITAR_CUSTOM_HTML");
+    if (saved && !window.__CUSTOM_LOADED__) {
+      window.__CUSTOM_LOADED__ = true;
+      document.open();
+      document.write(saved);
+      document.close();
+    }
+  })();
+</script>
+<script type="module">
+  import { FilesetResolver, HandLandmarker } from "https://jsdelivr.net";
+
+  const video = document.getElementById("video");
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const startOverlay = document.getElementById("startOverlay");
+  const startBtn = document.getElementById("startBtn");
+  const camBtn = document.getElementById("camBtn");
+  const loopBtn = document.getElementById("loopBtn");
+  const clearBtn = document.getElementById("clearBtn");
+  const updateBtn = document.getElementById("updateBtn");
+  const updateModal = document.getElementById("updateModal");
+  const codeInput = document.getElementById("codeInput");
+  const applyUpdateBtn = document.getElementById("applyUpdateBtn");
+  const resetUpdateBtn = document.getElementById("resetUpdateBtn");
+  const closeUpdateBtn = document.getElementById("closeUpdateBtn");
+
+  // --- АУДИОДВИЖОК (Чистая гитара + резонанс корпуса) ---
+  let audioCtx = null;
+  let masterGain = null;
+  let bodyFilter = null;
+  let bodyResonance = null;
+
+  function initAudio() {
+    if (audioCtx) return;
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContext();
+
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.65;
+
+    // Резонанс акустического корпуса (деки)
+    bodyFilter = audioCtx.createBiquadFilter();
+    bodyFilter.type = "peaking";
+    bodyFilter.frequency.value = 195;
+    bodyFilter.Q.value = 3.2;
+    bodyFilter.gain.value = 7.5;
+
+    bodyResonance = audioCtx.createBiquadFilter();
+    bodyResonance.type = "lowpass";
+    bodyResonance.frequency.value = 2800;
+    bodyResonance.Q.value = 0.8;
+
+    const compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.value = -16;
+    compressor.knee.value = 18;
+    compressor.ratio.value = 4;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.18;
+
+    bodyFilter.connect(bodyResonance);
+    bodyResonance.connect(compressor);
+    compressor.connect(masterGain);
+    masterGain.connect(audioCtx.destination);
+  }
+
+  // Пентатоника / минорный строй для мелодичного звучания
+  const SCALE_FREQS = [
+    110.00, 130.81, 146.83, 164.81, 196.00,
+    220.00, 261.63, 293.66, 329.63, 392.00,
+    440.00, 523.25, 587.33, 659.25, 783.99
+  ];
+
+  function lengthToFreq(normLen) {
+    const clamped = Math.max(0.08, Math.min(0.85, normLen));
+    const ratio = 1 - (clamped - 0.08) / (0.85 - 0.08);
+    const idx = Math.floor(ratio * (SCALE_FREQS.length - 1));
+    return SCALE_FREQS[Math.max(0, Math.min(SCALE_FREQS.length - 1, idx))];
+  }
+
+  function pluckString(str, velocity = 1.0) {
+    if (!audioCtx) return;
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    const now = audioCtx.currentTime;
+    const freq = str.currentFreq || str.baseFreq;
+    const amp = Math.min(1.0, Math.max(0.25, velocity));
+
+    // Останавливаем предыдущее затухание этой же струны для чистоты
+    if (str.activeVoice) {
+      try {
+        str.activeVoice.env.gain.cancelScheduledValues(now);
+        str.activeVoice.env.gain.setTargetAtTime(0.0001, now, 0.02);
+      } catch (e) {}
+    }
+
+    const env = audioCtx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.48 * amp, now + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.14 * amp, now + 0.35);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+
+    // Динамический фильтр яркости щипка (имитация затухания обертонов)
+    const pluckLPF = audioCtx.createBiquadFilter();
+    pluckLPF.type = "lowpass";
+    pluckLPF.frequency.setValueAtTime(3400 * amp + 800, now);
+    pluckLPF.frequency.exponentialRampToValueAtTime(freq * 2.2, now + 1.4);
+
+    // Основной тон (треугольник) + мягкая гармоника (синус на октаву выше)
+    const osc1 = audioCtx.createOscillator();
+    osc1.type = "triangle";
+    osc1.frequency.setValueAtTime(freq, now);
+
+    const osc2 = audioCtx.createOscillator();
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(freq * 2, now);
+
+    const osc2Gain = audioCtx.createGain();
+    osc2Gain.gain.value = 0.22;
+
+    osc1.connect(pluckLPF);
+    osc2.connect(osc2Gain);
+    osc2Gain.connect(pluckLPF);
+    pluckLPF.connect(env);
+    env.connect(bodyFilter);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 2.7);
+    osc2.stop(now + 2.7);
+
+    str.activeVoice = { osc1, osc2, env };
+    str.vibAmp = 22 * amp;
+    str.vibPhase = 0;
+    str.lastPluckTime = performance.now();
+  }
+
+  function updateVoicePitch(str) {
+    if (!audioCtx || !str.activeVoice) return;
+    const now = audioCtx.currentTime;
+    try {
+      str.activeVoice.osc1.frequency.setTargetAtTime(str.currentFreq, now, 0.015);
+      str.activeVoice.osc2.frequency.setTargetAtTime(str.currentFreq * 2, now, 0.015);
+    } catch (e) {}
+  }
+
+  // --- СОСТОЯНИЕ СТРУН И ФИЗИКА ГУКА ---
+  const strings = [];
+  let activeDraftString = null;
+  let grabbedString = null;
+  let grabbedEnd = null; // "A" или "B"
+
+  // Авто-арпеджио LOOP
+  let loopEnabled = false;
+  let loopTimer = null;
+  let loopIndex = 0;
+
+  function toggleLoop() {
+    loopEnabled = !loopEnabled;
+    loopBtn.textContent = loopEnabled ? "LOOP: ON" : "LOOP: OFF";
+    loopBtn.classList.toggle("active", loopEnabled);
+    if (loopEnabled) {
+      loopIndex = 0;
+      loopTimer = setInterval(() => {
+        if (strings.length === 0) return;
+        const idx = loopIndex % strings.length;
+        pluckString(strings[idx], 0.72);
+        loopIndex++;
+      }, 340);
+    } else {
+      clearInterval(loopTimer);
+      loopTimer = null;
+    }
+  }
+
+  loopBtn.addEventListener("click", toggleLoop);
+  clearBtn.addEventListener("click", () => {
+    strings.length = 0;
+    activeDraftString = null;
+    grabbedString = null;
+  });
+
+  // Модалка UPDATE (сохранение в localStorage)
+  updateBtn.addEventListener("click", () => {
+    codeInput.value = localStorage.getItem("AIR_GUITAR_CUSTOM_HTML") || "";
+    updateModal.classList.add("open");
+  });
+  closeUpdateBtn.addEventListener("click", () => updateModal.classList.remove("open"));
+  applyUpdateBtn.addEventListener("click", () => {
+    const val = codeInput.value.trim();
+    if (val.length > 50) {
+      localStorage.setItem("AIR_GUITAR_CUSTOM_HTML", val);
+      location.reload();
+    }
+  });
+  resetUpdateBtn.addEventListener("click", () => {
+    localStorage.removeItem("AIR_GUITAR_CUSTOM_HTML");
+    location.reload();
+  });
+
+  // --- НАСТРОЙКА MEDIAPIPE И ШИРОКОУГОЛЬНОЙ КАМЕРЫ ---
+  let handLandmarker = null;
+  let useWideCam = true;
+  let currentStream = null;
+  let lastAiTime = 0;
+  const AI_INTERVAL_MS = 32; // ~30 FPS для нейросети (экономия батареи и нагрева)
+
+  async function initMediaPipe() {
+    statusEl.textContent = "Загрузка ИИ рук...";
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://jsdelivr.net"
+    );
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath:
+          "https://googleapis.com",
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO",
+      numHands: 2,
+      minHandDetectionConfidence: 0.55,
+      minHandPresenceConfidence: 0.55,
+      minTrackingConfidence: 0.55
+    });
+  }
+
+  async function startCamera() {
+    if (currentStream) {
+      currentStream.getTracks().forEach(t => t.stop());
+    }
+
+    // Поиск широкоугольной фронтальной камеры (если доступна)
+    let targetDeviceId = null;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoDevices = devices.filter(d => d.kind === "videoinput");
+      if (useWideCam && videoDevices.length > 1) {
+        const frontCams = videoDevices.filter(d =>
+          /front|user|передн/i.test(d.label)
+        );
+        if (frontCams.length > 1) {
+          targetDeviceId = frontCams[frontCams.length - 1].deviceId;
+        }
+      }
+    } catch (e) {}
+
+    const constraints = {
+      audio: false,
+      video: targetDeviceId
+        ? { deviceId: { exact: targetDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }
+    };
+
+    currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = currentStream;
+    await video.play();
+
+    // Попытка выставить минимальный зум (широкий угол 0.5x/0.6x)
+    try {
+      const track = currentStream.getVideoTracks()[0];
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (caps.zoom) {
+        const targetZoom = useWideCam ? caps.zoom.min : Math.max(caps.zoom.min, 1.0);
+        await track.applyConstraints({ advanced: [{ zoom: targetZoom }] });
+      }
+    } catch (e) {}
+
+    camBtn.textContent = useWideCam ? "WIDE CAM: ON" : "WIDE CAM: OFF";
+    camBtn.classList.toggle("active", useWideCam);
+  }
+
+  camBtn.addEventListener("click", async () => {
+    useWideCam = !useWideCam;
+    await startCamera();
+  });
+
+  // --- МАТЕМАТИКА ЖЕСТОВ И ПЕРЕСЕЧЕНИЙ ---
+  function dist(p1, p2) {
+    return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+  }
+
+  // Пересечение двух отрезков AB и CD (для перебора средним пальцем)
+  function segmentsIntersect(a, b, c, d) {
+    const ccw = (p1, p2, p3) =>
+      (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
+    return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
+  }
+
+  // Расстояние от точки P до отрезка AB
+  function pointToSegmentDist(p, a, b) {
+    const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    if (l2 === 0) return dist(p, a);
+    let t = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return dist(p, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+  }
+
+  const prevMiddleTips = new Map();
+  let lastResults = null;
+
+  function processHands(landmarksList) {
+    const hands = landmarksList.map((lm, idx) => {
+      const thumb = lm[4];
+      const index = lm[8];
+      const middle = lm[12];
+      const pinchDist = dist(thumb, index);
+      const isPinching = pinchDist < 0.055;
+      const pinchCenter = {
+        x: (thumb.x + index.x) * 0.5,
+        y: (thumb.y + index.y) * 0.5
+      };
+      return { idx, thumb, index, middle, isPinching, pinchCenter };
+    });
+
+    // 1. Создание новой струны щипком обеих рук
+    if (hands.length === 2 && hands[0].isPinching && hands[1].isPinching && !grabbedString) {
+      if (!activeDraftString) {
+        const len = dist(hands[0].pinchCenter, hands[1].pinchCenter);
+        const freq = lengthToFreq(len);
+        activeDraftString = {
+          a: { ...hands[0].pinchCenter },
+          b: { ...hands[1].pinchCenter },
+          baseLen: Math.max(0.08, len),
+          baseFreq: freq,
+          currentFreq: freq,
+          vibAmp: 0,
+          vibVel: 0,
+          vibPhase: 0,
+          lastPluckTime: 0,
+          activeVoice: null
+        };
+      } else {
+        activeDraftString.a = { ...hands[0].pinchCenter };
+        activeDraftString.b = { ...hands[1].pinchCenter };
+        const len = dist(activeDraftString.a, activeDraftString.b);
+        activeDraftString.baseLen = Math.max(0.08, len);
+        activeDraftString.baseFreq = lengthToFreq(len);
+        activeDraftString.currentFreq = activeDraftString.baseFreq;
+      }
+    } else if (activeDraftString) {
+      // Фиксация струны в воздухе при разжатии пальцев
+      if (activeDraftString.baseLen >= 0.09) {
+        strings.push(activeDraftString);
+        pluckString(activeDraftString, 0.85);
+      }
+      activeDraftString = null;
+    }
+
+    // 2. Перехват конца существующей струны одной рукой (бенд + вибрато)
+    if (!activeDraftString) {
+      const pinchingHand = hands.find(h => h.isPinching);
+      if (pinchingHand) {
+        if (!grabbedString) {
+          for (const str of strings) {
+            if (dist(pinchingHand.pinchCenter, str.a) < 0.065) {
+              grabbedString = str;
+              grabbedEnd = "A";
+              grabbedString.grabStartY = pinchingHand.pinchCenter.y;
+              break;
+            }
+            if (dist(pinchingHand.pinchCenter, str.b) < 0.065) {
+              grabbedString = str;
+              grabbedEnd = "B";
+              grabbedString.grabStartY = pinchingHand.pinchCenter.y;
+              break;
+            }
+          }
+        }
+        if (grabbedString) {
+          if (grabbedEnd === "A") grabbedString.a = { ...pinchingHand.pinchCenter };
+          else grabbedString.b = { ...pinchingHand.pinchCenter };
+
+          const newLen = dist(grabbedString.a, grabbedString.b);
+          const stretchRatio = newLen / grabbedString.baseLen;
+          // Вертикальное вибрато при покачивании руки вверх/вниз
+          const dy = pinchingHand.pinchCenter.y - (grabbedString.grabStartY || pinchingHand.pinchCenter.y);
+          const vibratoCents = Math.sin(performance.now() * 0.035) * Math.min(28, Math.abs(dy) * 260);
+          grabbedString.currentFreq =
+            grabbedString.baseFreq * Math.max(0.65, Math.min(1.65, stretchRatio)) * Math.pow(2, vibratoCents / 1200);
+          updateVoicePitch(grabbedString);
+        }
+      } else {
+        grabbedString = null;
+        grabbedEnd = null;
+      }
+    }
+
+    // 3. Перебор струн кончиком среднего пальца (landmark 12)
+    hands.forEach((h, hIdx) => {
+      const prevTip = prevMiddleTips.get(hIdx);
+      const currTip = h.middle;
+      if (prevTip && !h.isPinching) {
+        const speed = dist(prevTip, currTip);
+        if (speed > 0.008) {
+          for (const str of strings) {
+            const now = performance.now();
+            if (now - str.lastPluckTime < 140) continue;
+            if (
+              segmentsIntersect(prevTip, currTip, str.a, str.b) ||
+              pointToSegmentDist(currTip, str.a, str.b) < 0.022
+            ) {
+              pluckString(str, Math.min(1.0, speed * 26));
+            }
+          }
+        }
+      }
+      prevMiddleTips.set(hIdx, { ...currTip });
+    });
+  }
+  // --- ОТРИСОВКА СТРУН (ФИЗИКА ЗАТУХАЮЩЕЙ ВОЛНЫ) И РУК ---
+  function drawString(str, isDraft = false) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const ax = str.a.x * w;
+    const ay = str.a.y * h;
+    const bx = str.b.x * w;
+    const by = str.b.y * h;
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    // Нормаль к струне для визуальной вибрации
+    const nx = -dy / len;
+    const ny = dx / len;
+
+    const amp = str.vibAmp || 0;
+    const phase = str.vibPhase || 0;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+
+    const segments = 28;
+    for (let i = 1; i < segments; i++) {
+      const t = i / segments;
+      const envelope = Math.sin(t * Math.PI); // Максимальная амплитуда в центре струны
+      const wave = Math.sin(phase + t * Math.PI * 3) * amp * envelope;
+      const px = ax + dx * t + nx * wave;
+      const py = ay + dy * t + ny * wave;
+      ctx.lineTo(px, py);
+    }
+    ctx.lineTo(bx, by);
+
+    ctx.strokeStyle = isDraft
+      ? "rgba(250, 204, 21, 0.85)"
+      : amp > 1.5
+      ? "#38bdf8"
+      : "#60a5fa";
+    ctx.lineWidth = isDraft ? 2.5 : 3 + Math.min(3, amp * 0.15);
+    ctx.shadowColor = isDraft ? "#facc15" : "#38bdf8";
+    ctx.shadowBlur = isDraft ? 8 : 10 + amp;
+    ctx.stroke();
+
+    // Узлы крепления по краям
+    for (const [px, py] of [[ax, ay], [bx, by]]) {
+      ctx.beginPath();
+      ctx.arc(px, py, isDraft ? 6 : 7, 0, Math.PI * 2);
+      ctx.fillStyle = isDraft ? "#fde047" : "#93c5fd";
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Подпись частоты ноты рядом с центром струны (с зеркальной коррекцией текста)
+    const midX = (ax + bx) * 0.5;
+    const midY = (ay + by) * 0.5;
+    ctx.save();
+    ctx.translate(midX, midY - 12);
+    ctx.scale(-1, 1);
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.textAlign = "center";
+    ctx.fillText(`${Math.round(str.currentFreq)} Hz`, 0, 0);
+    ctx.restore();
+  }
+
+  function renderLoop(now) {
+    requestAnimationFrame(renderLoop);
+
+    if (video.videoWidth && (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight)) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Троттлинг инференса MediaPipe для экономии батареи
+    if (handLandmarker && video.readyState >= 2 && now - lastAiTime >= AI_INTERVAL_MS) {
+      lastAiTime = now;
+      lastResults = handLandmarker.detectForVideo(video, now);
+      if (lastResults && lastResults.landmarks) {
+        processHands(lastResults.landmarks);
+      }
+    }
+
+    // Обновление физики затухания струн
+    for (const str of strings) {
+      if (str.vibAmp > 0.05) {
+        str.vibPhase += 0.68;
+        str.vibAmp *= 0.93;
+      } else {
+        str.vibAmp = 0;
+      }
+      drawString(str, false);
+    }
+
+    if (activeDraftString) {
+      drawString(activeDraftString, true);
+    }
+
+    // Отрисовка точек пальцев (большой, указательный, средний)
+    if (lastResults && lastResults.landmarks) {
+      for (const lm of lastResults.landmarks) {
+        const pts = [
+          { p: lm[4], c: "#f472b6", r: 6 },  // Большой
+          { p: lm[8], c: "#f472b6", r: 6 },  // Указательный
+          { p: lm[12], c: "#4ade80", r: 8 }  // Средний (медиатор)
+        ];
+        for (const item of pts) {
+          ctx.beginPath();
+          ctx.arc(item.p.x * canvas.width, item.p.y * canvas.height, item.r, 0, Math.PI * 2);
+          ctx.fillStyle = item.c;
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  // --- СТАРТ ПРИЛОЖЕНИЯ ---
+  startBtn.addEventListener("click", async () => {
+    startBtn.disabled = true;
+    startBtn.textContent = "ЗАГРУЗКА...";
+    try {
+      initAudio();
+      await startCamera();
+      await initMediaPipe();
+      startOverlay.style.display = "none";
+      statusEl.textContent = `Струн: 0 | Готово`;
+      setInterval(() => {
+        statusEl.textContent = `Струн: ${strings.length}${loopEnabled ? " | LOOP" : ""}`;
+      }, 300);
+      requestAnimationFrame(renderLoop);
+    } catch (err) {
+      console.error(err);
+      statusEl.textContent = "Ошибка камеры/ИИ";
+      startBtn.disabled = false;
+      startBtn.textContent = "ПОВТОРИТЬ ЗАПУСК";
+    }
+  });
+</script>
+</body>
+</html>

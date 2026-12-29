@@ -14,35 +14,35 @@
     #app { position: relative; width: 100%; height: 100%; }
     video {
       position: absolute; inset: 0; width: 100%; height: 100%;
-      object-fit: cover; transform: scaleX(-1); opacity: 0.42;
+      object-fit: cover; transform: scaleX(-1); opacity: 0.45;
     }
     canvas {
       position: absolute; inset: 0; width: 100%; height: 100%;
       transform: scaleX(-1); pointer-events: none;
     }
     #hud {
-      position: absolute; top: 12px; left: 12px; right: 12px;
+      position: absolute; top: 14px; left: 12px; right: 12px;
       display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-      z-index: 10;
+      z-index: 25;
     }
     .btn {
-      background: rgba(18, 25, 42, 0.82);
-      border: 1px solid rgba(110, 168, 254, 0.45);
+      background: rgba(18, 25, 42, 0.9);
+      border: 1px solid rgba(110, 168, 254, 0.5);
       color: #eef4ff; padding: 9px 13px; border-radius: 10px;
       font-size: 13px; font-weight: 700; letter-spacing: 0.4px;
-      backdrop-filter: blur(8px); cursor: pointer;
+      cursor: pointer;
     }
     .btn:active { transform: scale(0.96); }
     .btn.active {
-      background: rgba(34, 197, 94, 0.28);
+      background: rgba(34, 197, 94, 0.3);
       border-color: #4ade80; color: #bbf7d0;
     }
     .btn.warn {
-      border-color: rgba(248, 113, 113, 0.55); color: #fecaca;
+      border-color: rgba(248, 113, 113, 0.6); color: #fecaca;
     }
     #status {
       margin-left: auto; font-size: 12px; color: #93c5fd;
-      background: rgba(10, 15, 28, 0.72); padding: 6px 10px;
+      background: rgba(10, 15, 28, 0.85); padding: 6px 10px;
       border-radius: 8px; border: 1px solid rgba(147, 197, 253, 0.25);
     }
     #startOverlay {
@@ -54,15 +54,20 @@
     #startOverlay h1 { font-size: 26px; letter-spacing: 1px; color: #60a5fa; }
     #startOverlay p { max-width: 360px; font-size: 14px; line-height: 1.5; color: #cbd5e1; }
     #startBtn {
-      padding: 14px 28px; font-size: 16px; border-radius: 14px;
+      padding: 15px 30px; font-size: 16px; border-radius: 14px;
       background: linear-gradient(135deg, #2563eb, #3b82f6);
       border: none; color: #fff; font-weight: 800;
       box-shadow: 0 8px 24px rgba(37, 99, 235, 0.45);
     }
+    #errBox {
+      max-width: 340px; font-size: 12px; color: #fca5a5;
+      background: rgba(127, 29, 29, 0.35); border: 1px solid rgba(248, 113, 113, 0.4);
+      padding: 8px 12px; border-radius: 8px; display: none; word-break: break-word;
+    }
     #updateModal {
       position: absolute; inset: 0; z-index: 30;
       display: none; flex-direction: column; gap: 10px;
-      background: rgba(5, 8, 16, 0.96); padding: 16px;
+      background: rgba(5, 8, 16, 0.98); padding: 16px;
     }
     #updateModal.open { display: flex; }
     #codeInput {
@@ -83,13 +88,14 @@
     <button class="btn" id="loopBtn">LOOP: OFF</button>
     <button class="btn warn" id="clearBtn">CLEAR</button>
     <button class="btn" id="updateBtn">UPDATE</button>
-    <div id="status">Готов к запуску</div>
+    <div id="status">Офлайн-режим</div>
   </div>
 
   <div id="startOverlay">
     <h1>AIR GUITAR STUDIO</h1>
     <p>Соедини большой и указательный пальцы обеих рук и растяни струну. Задевай струны средним пальцем, тяни вверх/вниз для вибрато.</p>
     <button id="startBtn">ЗАПУСТИТЬ СТУДИЮ</button>
+    <div id="errBox"></div>
   </div>
 
   <div id="updateModal">
@@ -104,7 +110,6 @@
 </div>
 
 <script>
-  // Проверка кастомного обновления в localStorage
   (function checkCustomBuild() {
     const saved = localStorage.getItem("AIR_GUITAR_CUSTOM_HTML");
     if (saved && !window.__CUSTOM_LOADED__) {
@@ -116,7 +121,7 @@
   })();
 </script>
 <script type="module">
-  import { FilesetResolver, HandLandmarker } from "https://jsdelivr.net";
+  import { FilesetResolver, HandLandmarker } from "./mp/vision_bundle.mjs";
 
   const video = document.getElementById("video");
   const canvas = document.getElementById("canvas");
@@ -124,6 +129,7 @@
   const statusEl = document.getElementById("status");
   const startOverlay = document.getElementById("startOverlay");
   const startBtn = document.getElementById("startBtn");
+  const errBox = document.getElementById("errBox");
   const camBtn = document.getElementById("camBtn");
   const loopBtn = document.getElementById("loopBtn");
   const clearBtn = document.getElementById("clearBtn");
@@ -148,7 +154,6 @@
     masterGain = audioCtx.createGain();
     masterGain.gain.value = 0.65;
 
-    // Резонанс акустического корпуса (деки)
     bodyFilter = audioCtx.createBiquadFilter();
     bodyFilter.type = "peaking";
     bodyFilter.frequency.value = 195;
@@ -173,7 +178,6 @@
     masterGain.connect(audioCtx.destination);
   }
 
-  // Пентатоника / минорный строй для мелодичного звучания
   const SCALE_FREQS = [
     110.00, 130.81, 146.83, 164.81, 196.00,
     220.00, 261.63, 293.66, 329.63, 392.00,
@@ -195,7 +199,6 @@
     const freq = str.currentFreq || str.baseFreq;
     const amp = Math.min(1.0, Math.max(0.25, velocity));
 
-    // Останавливаем предыдущее затухание этой же струны для чистоты
     if (str.activeVoice) {
       try {
         str.activeVoice.env.gain.cancelScheduledValues(now);
@@ -209,13 +212,11 @@
     env.gain.exponentialRampToValueAtTime(0.14 * amp, now + 0.35);
     env.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
 
-    // Динамический фильтр яркости щипка (имитация затухания обертонов)
     const pluckLPF = audioCtx.createBiquadFilter();
     pluckLPF.type = "lowpass";
     pluckLPF.frequency.setValueAtTime(3400 * amp + 800, now);
     pluckLPF.frequency.exponentialRampToValueAtTime(freq * 2.2, now + 1.4);
 
-    // Основной тон (треугольник) + мягкая гармоника (синус на октаву выше)
     const osc1 = audioCtx.createOscillator();
     osc1.type = "triangle";
     osc1.frequency.setValueAtTime(freq, now);
@@ -253,13 +254,12 @@
     } catch (e) {}
   }
 
-  // --- СОСТОЯНИЕ СТРУН И ФИЗИКА ГУКА ---
+  // --- СОСТОЯНИЕ СТРУН И LOOP ---
   const strings = [];
   let activeDraftString = null;
   let grabbedString = null;
-  let grabbedEnd = null; // "A" или "B"
+  let grabbedEnd = null;
 
-  // Авто-арпеджио LOOP
   let loopEnabled = false;
   let loopTimer = null;
   let loopIndex = 0;
@@ -272,8 +272,7 @@
       loopIndex = 0;
       loopTimer = setInterval(() => {
         if (strings.length === 0) return;
-        const idx = loopIndex % strings.length;
-        pluckString(strings[idx], 0.72);
+        pluckString(strings[loopIndex % strings.length], 0.72);
         loopIndex++;
       }, 340);
     } else {
@@ -307,22 +306,19 @@
     location.reload();
   });
 
-  // --- НАСТРОЙКА MEDIAPIPE И ШИРОКОУГОЛЬНОЙ КАМЕРЫ ---
+  // --- НАСТРОЙКА ОФЛАЙН MEDIAPIPE (папка ./mp/) И КАМЕРЫ ---
   let handLandmarker = null;
   let useWideCam = true;
   let currentStream = null;
   let lastAiTime = 0;
-  const AI_INTERVAL_MS = 32; // ~30 FPS для нейросети (экономия батареи и нагрева)
+  const AI_INTERVAL_MS = 32;
 
   async function initMediaPipe() {
     statusEl.textContent = "Загрузка ИИ рук...";
-    const vision = await FilesetResolver.forVisionTasks(
-      "https://jsdelivr.net"
-    );
+    const vision = await FilesetResolver.forVisionTasks("./mp");
     handLandmarker = await HandLandmarker.createFromOptions(vision, {
       baseOptions: {
-        modelAssetPath:
-          "https://googleapis.com",
+        modelAssetPath: "./mp/hand_landmarker.task",
         delegate: "GPU"
       },
       runningMode: "VIDEO",
@@ -332,13 +328,11 @@
       minTrackingConfidence: 0.55
     });
   }
-
   async function startCamera() {
     if (currentStream) {
       currentStream.getTracks().forEach(t => t.stop());
     }
 
-    // Поиск широкоугольной фронтальной камеры (если доступна)
     let targetDeviceId = null;
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
@@ -364,7 +358,6 @@
     video.srcObject = currentStream;
     await video.play();
 
-    // Попытка выставить минимальный зум (широкий угол 0.5x/0.6x)
     try {
       const track = currentStream.getVideoTracks()[0];
       const caps = track.getCapabilities ? track.getCapabilities() : {};
@@ -383,19 +376,16 @@
     await startCamera();
   });
 
-  // --- МАТЕМАТИКА ЖЕСТОВ И ПЕРЕСЕЧЕНИЙ ---
   function dist(p1, p2) {
     return Math.hypot(p1.x - p2.x, p1.y - p2.y);
   }
 
-  // Пересечение двух отрезков AB и CD (для перебора средним пальцем)
   function segmentsIntersect(a, b, c, d) {
     const ccw = (p1, p2, p3) =>
       (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
     return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
   }
 
-  // Расстояние от точки P до отрезка AB
   function pointToSegmentDist(p, a, b) {
     const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
     if (l2 === 0) return dist(p, a);
@@ -421,7 +411,6 @@
       return { idx, thumb, index, middle, isPinching, pinchCenter };
     });
 
-    // 1. Создание новой струны щипком обеих рук
     if (hands.length === 2 && hands[0].isPinching && hands[1].isPinching && !grabbedString) {
       if (!activeDraftString) {
         const len = dist(hands[0].pinchCenter, hands[1].pinchCenter);
@@ -433,7 +422,6 @@
           baseFreq: freq,
           currentFreq: freq,
           vibAmp: 0,
-          vibVel: 0,
           vibPhase: 0,
           lastPluckTime: 0,
           activeVoice: null
@@ -447,7 +435,6 @@
         activeDraftString.currentFreq = activeDraftString.baseFreq;
       }
     } else if (activeDraftString) {
-      // Фиксация струны в воздухе при разжатии пальцев
       if (activeDraftString.baseLen >= 0.09) {
         strings.push(activeDraftString);
         pluckString(activeDraftString, 0.85);
@@ -455,7 +442,6 @@
       activeDraftString = null;
     }
 
-    // 2. Перехват конца существующей струны одной рукой (бенд + вибрато)
     if (!activeDraftString) {
       const pinchingHand = hands.find(h => h.isPinching);
       if (pinchingHand) {
@@ -481,7 +467,6 @@
 
           const newLen = dist(grabbedString.a, grabbedString.b);
           const stretchRatio = newLen / grabbedString.baseLen;
-          // Вертикальное вибрато при покачивании руки вверх/вниз
           const dy = pinchingHand.pinchCenter.y - (grabbedString.grabStartY || pinchingHand.pinchCenter.y);
           const vibratoCents = Math.sin(performance.now() * 0.035) * Math.min(28, Math.abs(dy) * 260);
           grabbedString.currentFreq =
@@ -494,7 +479,6 @@
       }
     }
 
-    // 3. Перебор струн кончиком среднего пальца (landmark 12)
     hands.forEach((h, hIdx) => {
       const prevTip = prevMiddleTips.get(hIdx);
       const currTip = h.middle;
@@ -528,7 +512,6 @@
     const dx = bx - ax;
     const dy = by - ay;
     const len = Math.hypot(dx, dy) || 1;
-    // Нормаль к струне для визуальной вибрации
     const nx = -dy / len;
     const ny = dx / len;
 
@@ -542,11 +525,9 @@
     const segments = 28;
     for (let i = 1; i < segments; i++) {
       const t = i / segments;
-      const envelope = Math.sin(t * Math.PI); // Максимальная амплитуда в центре струны
+      const envelope = Math.sin(t * Math.PI);
       const wave = Math.sin(phase + t * Math.PI * 3) * amp * envelope;
-      const px = ax + dx * t + nx * wave;
-      const py = ay + dy * t + ny * wave;
-      ctx.lineTo(px, py);
+      ctx.lineTo(ax + dx * t + nx * wave, ay + dy * t + ny * wave);
     }
     ctx.lineTo(bx, by);
 
@@ -560,7 +541,6 @@
     ctx.shadowBlur = isDraft ? 8 : 10 + amp;
     ctx.stroke();
 
-    // Узлы крепления по краям
     for (const [px, py] of [[ax, ay], [bx, by]]) {
       ctx.beginPath();
       ctx.arc(px, py, isDraft ? 6 : 7, 0, Math.PI * 2);
@@ -569,7 +549,6 @@
     }
     ctx.restore();
 
-    // Подпись частоты ноты рядом с центром струны (с зеркальной коррекцией текста)
     const midX = (ax + bx) * 0.5;
     const midY = (ay + by) * 0.5;
     ctx.save();
@@ -592,7 +571,6 @@
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Троттлинг инференса MediaPipe для экономии батареи
     if (handLandmarker && video.readyState >= 2 && now - lastAiTime >= AI_INTERVAL_MS) {
       lastAiTime = now;
       lastResults = handLandmarker.detectForVideo(video, now);
@@ -601,7 +579,6 @@
       }
     }
 
-    // Обновление физики затухания струн
     for (const str of strings) {
       if (str.vibAmp > 0.05) {
         str.vibPhase += 0.68;
@@ -616,13 +593,12 @@
       drawString(activeDraftString, true);
     }
 
-    // Отрисовка точек пальцев (большой, указательный, средний)
     if (lastResults && lastResults.landmarks) {
       for (const lm of lastResults.landmarks) {
         const pts = [
-          { p: lm[4], c: "#f472b6", r: 6 },  // Большой
-          { p: lm[8], c: "#f472b6", r: 6 },  // Указательный
-          { p: lm[12], c: "#4ade80", r: 8 }  // Средний (медиатор)
+          { p: lm[4], c: "#f472b6", r: 6 },
+          { p: lm[8], c: "#f472b6", r: 6 },
+          { p: lm[12], c: "#4ade80", r: 8 }
         ];
         for (const item of pts) {
           ctx.beginPath();
@@ -638,19 +614,22 @@
   startBtn.addEventListener("click", async () => {
     startBtn.disabled = true;
     startBtn.textContent = "ЗАГРУЗКА...";
+    errBox.style.display = "none";
     try {
       initAudio();
       await startCamera();
       await initMediaPipe();
       startOverlay.style.display = "none";
-      statusEl.textContent = `Струн: 0 | Готово`;
+      statusEl.textContent = "Струн: 0 | Готово";
       setInterval(() => {
         statusEl.textContent = `Струн: ${strings.length}${loopEnabled ? " | LOOP" : ""}`;
       }, 300);
       requestAnimationFrame(renderLoop);
     } catch (err) {
       console.error(err);
-      statusEl.textContent = "Ошибка камеры/ИИ";
+      statusEl.textContent = "Ошибка запуска";
+      errBox.style.display = "block";
+      errBox.textContent = `Ошибка: ${err?.name || ""} ${err?.message || err}`;
       startBtn.disabled = false;
       startBtn.textContent = "ПОВТОРИТЬ ЗАПУСК";
     }

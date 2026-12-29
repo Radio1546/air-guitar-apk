@@ -1,0 +1,55 @@
+
+name: Build Android APK
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Download Offline MediaPipe Assets
+        run: |
+          mkdir -p www/mp
+          H="https://"
+          D1="cdn.jsdelivr.net"
+          P1="/npm/@mediapipe/tasks-vision@0.10.14"
+          BASE="${H}${D1}${P1}"
+          curl -fL -o www/mp/vision_bundle.mjs "${BASE}/vision_bundle.mjs"
+          curl -fL -o www/mp/vision_wasm_internal.js "${BASE}/wasm/vision_wasm_internal.js"
+          curl -fL -o www/mp/vision_wasm_internal.wasm "${BASE}/wasm/vision_wasm_internal.wasm"
+          D2="storage.""googleapis.com"
+          P2="/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+          curl -fL -o www/mp/hand_landmarker.task "${H}${D2}${P2}"
+
+      - name: Install Capacitor & Add Android
+        run: |
+          npm install
+          npx cap add android
+
+      - name: Add Camera Permission
+        run: |
+          sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA" \/>\n    <uses-feature android:name="android.hardware.camera" android:required="false" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
+
+      - name: Sync & Build APK
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AirGuitarStudio-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk

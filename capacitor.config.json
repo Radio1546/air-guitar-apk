@@ -1,0 +1,8 @@
+{
+  "appId": "com.airguitar.studio",
+  "appName": "Air Guitar Studio",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

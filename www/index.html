@@ -515,11 +515,13 @@ document.getElementById('start-btn').onclick = async () => {
     const { HandLandmarker, FilesetResolver, cdn } = window.__MP;
     const vision = await FilesetResolver.forVisionTasks(cdn + '/wasm');
     const modelUrl = 'https://storage.' + 'googleapis.' + 'com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-    const detector = await HandLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: modelUrl, delegate: 'GPU' },
-      runningMode: 'VIDEO', numHands: 2
+        const detector = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: modelUrl, delegate: 'CPU' },
+      runningMode: 'VIDEO', numHands: 2,
+      minHandDetectionConfidence: 0.4,
+      minHandPresenceConfidence: 0.4,
+      minTrackingConfidence: 0.4
     });
-    hud.textContent = 'Студия активна • 120Hz GPU Ready';
     let lastAi = 0, lms = [];
     function frame(now) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -532,10 +534,11 @@ document.getElementById('start-btn').onclick = async () => {
         ctx.save(); ctx.translate(cw, 0); ctx.scale(-1, 1); ctx.drawImage(vid, x, y, w, h); ctx.restore();
         ctx.fillStyle = 'rgba(4,7,17,0.32)'; ctx.fillRect(0, 0, cw, ch);
 
-        if (now - lastAi > 16) {
+        if (now - lastAi > 25) {
           lastAi = now;
           const res = detector.detectForVideo(vid, performance.now());
           lms = (res && res.landmarks) ? res.landmarks : [];
+          hud.textContent = 'S25 Ultra • Рук: ' + lms.length + ' • Струн: ' + strings.length;
         }
         const pts = lms.map(hand => hand.map(p => ({ x: x + (1 - p.x) * w, y: y + p.y * h, z: p.z || 0 })));
         const fists = processHands(pts, now);

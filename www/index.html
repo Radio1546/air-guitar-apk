@@ -825,5 +825,321 @@ setInterval(() => {
   }
 })();
 </script>
+<!-- === ВШИТЫЙ ПЛАГИН: УМНЫЙ АРПЕДЖИАТОР (🎹 ARP) === -->
+<script>
+(function() {
+  if (window.__arpV2Loaded) return;
+  window.__arpV2Loaded = true;
+
+  const arp = {
+    on: false, mode: 'updown', step: 0, dir: 1,
+    timer: null, pulse: 0, curChord: 'I', curFreq: 0
+  };
+
+  const aBtn = document.createElement('button');
+  aBtn.className = 'btn';
+  aBtn.textContent = '🎹 ARP: OFF';
+  aBtn.style.cssText = 'position:fixed;bottom:48px;right:10px;z-index:110;border-color:#a855f7;color:#d8b4fe;';
+  document.body.appendChild(aBtn);
+
+  const aBox = document.createElement('div');
+  aBox.style.cssText = 'display:none;position:fixed;bottom:86px;right:10px;z-index:111;width:225px;background:rgba(9,14,26,0.94);border:1px solid #a855f7;border-radius:10px;padding:10px;font:12px monospace;color:#e2e8f0;';
+  aBox.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+      <b style="color:#d8b4fe;">🎹 АРПЕДЖИАТОР</b>
+      <span id="arp-close" style="cursor:pointer;color:#94a3b8;">✕</span>
+    </div>
+    <select id="arp-mode" class="sp-in" style="margin-bottom:6px;">
+      <option value="updown">↕️ Вверх-Вниз (Волна)</option>
+      <option value="up">⬆️ Вверх (Классика)</option>
+      <option value="octave">🚀 Октавный баунс</option>
+      <option value="random">🎲 Космо-Хаос</option>
+    </select>
+    <div style="font-size:10px;color:#94a3b8;line-height:1.4;">
+      • Вверх/вниз: Октава<br>
+      • Влево/вправо: Аккорд<br>
+      • Шире пальцы: Больше нот<br>
+      • Кулак (✊): Пауза
+    </div>
+  `;
+  document.body.appendChild(aBox);
+
+  const p = s => s.split(',').map(Number);
+  const SCALE_NOTES = {
+    free: p('0,2,4,5,7,9,11'),
+    cosmic: p('0,2,4,6,7,9,11'),
+    japanese: p('0,2,3,7,8'),
+    mystic: p('0,2,4,6,8,10'),
+    cyberpunk: p('0,1,4,5,7,8,10'),
+    pentatonic: p('0,3,5,7,10')
+  };
+  const CHORD_NAMES = ['I', 'III', 'IV', 'V'];
+
+  let frameTips = [];
+  let lastTips = [];
+  let isFistNow = false;
+  const origArc = CanvasRenderingContext2D.prototype.arc;
+  const origFillText = CanvasRenderingContext2D.prototype.fillText;
+
+  CanvasRenderingContext2D.prototype.arc = function(x, y, r, s, e, ccw) {
+    if (r >= 3.8 && r <= 9 && (this.fillStyle === '#ffffff' || this.fillStyle === '#fff')) {
+      frameTips.push({ x, y });
+    }
+    return origArc.apply(this, arguments);
+  };
+
+  CanvasRenderingContext2D.prototype.fillText = function(txt) {
+    if (typeof txt === 'string' && txt.includes('MUTE')) isFistNow = true;
+    return origFillText.apply(this, arguments);
+  };
+
+  function visualLoop() {
+    const c = document.getElementById('c');
+    if (c && arp.on && frameTips.length >= 3 && !isFistNow) {
+      lastTips = frameTips.slice(0, 5);
+      const cx = lastTips.reduce((a, b) => a + b.x, 0) / lastTips.length;
+      const cy = lastTips.reduce((a, b) => a + b.y, 0) / lastTips.length + 45;
+
+      if (arp.pulse > 0.05) {
+        const ctx = c.getContext('2d');
+        ctx.save();
+        ctx.strokeStyle = '#d8b4fe';
+        ctx.shadowColor = '#a855f7';
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 32 + arp.pulse * 34, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#f3e8ff';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('🎹 ARP [' + arp.curChord + '] ' + Math.round(arp.curFreq) + ' Hz', cx, cy - 45);
+        ctx.restore();
+        arp.pulse *= 0.84;
+      }
+    } else if (frameTips.length < 3 || isFistNow) {
+      lastTips = [];
+    }
+    frameTips = [];
+    isFistNow = false;
+    requestAnimationFrame(visualLoop);
+  }
+  requestAnimationFrame(visualLoop);
+
+  function playArpStep() {
+    if (!arp.on) return;
+    const bpmEl = document.getElementById('dr-bpm');
+    const bpm = bpmEl ? Number(bpmEl.value) : 115;
+    clearTimeout(arp.timer);
+    arp.timer = setTimeout(playArpStep, (60 / bpm / 4) * 1000);
+
+    const c = document.getElementById('c');
+    if (!c || lastTips.length < 3) return;
+
+    const cx = lastTips.reduce((a, b) => a + b.x, 0) / lastTips.length;
+    const cy = lastTips.reduce((a, b) => a + b.y, 0) / lastTips.length;
+
+    const normX = Math.max(0, Math.min(0.99, cx / c.width));
+    const normY = Math.max(0, Math.min(0.99, 1 - (cy / c.height)));
+
+    let maxSpread = 0;
+    for (let i = 0; i < lastTips.length; i++) {
+      for (let j = i + 1; j < lastTips.length; j++) {
+        const d = Math.hypot(lastTips[i].x - lastTips[j].x, lastTips[i].y - lastTips[j].y);
+        if (d > maxSpread) maxSpread = d;
+      }
+    }
+    const noteCount = maxSpread > c.width * 0.16 ? 5 : (maxSpread > c.width * 0.10 ? 4 : 3);
+
+    const scEl = document.getElementById('sp-scale');
+    const scKey = scEl ? scEl.value : 'cosmic';
+    const scale = SCALE_NOTES[scKey] || SCALE_NOTES.cosmic;
+
+    const chordIdx = Math.floor(normX * 4);
+    arp.curChord = CHORD_NAMES[chordIdx] || 'I';
+
+    const chordNotes = [];
+    for (let i = 0; i < noteCount; i++) {
+      const deg = (chordIdx + i * 2) % scale.length;
+      const extraOct = Math.floor((chordIdx + i * 2) / scale.length) * 12;
+      chordNotes.push(scale[deg] + extraOct);
+    }
+
+    let idx = 0, octBoost = 0;
+    if (arp.mode === 'up') {
+      idx = arp.step % chordNotes.length;
+    } else if (arp.mode === 'updown') {
+      if (arp.step >= chordNotes.length - 1) arp.dir = -1;
+      if (arp.step <= 0) arp.dir = 1;
+      idx = Math.max(0, Math.min(chordNotes.length - 1, arp.step));
+      arp.step += arp.dir;
+    } else if (arp.mode === 'octave') {
+      idx = Math.floor(arp.step / 2) % chordNotes.length;
+      octBoost = (arp.step % 2 === 1) ? 12 : 0;
+    } else {
+      idx = Math.floor(Math.random() * chordNotes.length);
+    }
+    if (arp.mode !== 'updown') arp.step++;
+
+    const baseOct = 3 + Math.floor(normY * 2.6);
+    const midi = (baseOct + 1) * 12 + chordNotes[idx] + octBoost;
+    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+
+    if (typeof playNote === 'function') {
+      const oldRel = synth.rel;
+      synth.rel = Math.min(oldRel, 0.42);
+      arp.curFreq = playNote(freq);
+      synth.rel = oldRel;
+      arp.pulse = 1;
+    }
+  }
+
+  aBtn.onclick = () => {
+    arp.on = !arp.on;
+    aBtn.textContent = '🎹 ARP: ' + (arp.on ? 'ON' : 'OFF');
+    aBtn.classList.toggle('on', arp.on);
+    aBox.style.display = arp.on ? 'block' : 'none';
+    if (arp.on) { arp.step = 0; arp.dir = 1; playArpStep(); }
+    else clearTimeout(arp.timer);
+  };
+
+  document.getElementById('arp-close').onclick = () => { aBox.style.display = 'none'; };
+  document.getElementById('arp-mode').onchange = e => { arp.mode = e.target.value; arp.step = 0; arp.dir = 1; };
+})();
+</script>
+<!-- === ВШИТЫЙ ПЛАГИН: ВОЗДУШНЫЙ DJ-КОНТРОЛЛЕР (🎛️ XY-PAD) === -->
+<script>
+(function() {
+  if (window.__xyPadV2Loaded) return;
+  window.__xyPadV2Loaded = true;
+
+  let xyOn = false;
+  let padTips = [];
+  let cursor = null;
+
+  const ov = document.createElement('canvas');
+  ov.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:92;';
+  document.body.appendChild(ov);
+  const octx = ov.getContext('2d');
+
+  const xyBtn = document.createElement('button');
+  xyBtn.className = 'btn';
+  xyBtn.textContent = '🎛️ XY-PAD: OFF';
+  xyBtn.style.cssText = 'position:fixed;bottom:86px;left:10px;z-index:110;border-color:#06b6d4;color:#67e8f9;';
+  document.body.appendChild(xyBtn);
+
+  const drBox = document.getElementById('dr-style')?.parentElement;
+  if (drBox) drBox.style.bottom = '126px';
+
+  const origArc = CanvasRenderingContext2D.prototype.arc;
+  CanvasRenderingContext2D.prototype.arc = function(x, y, r, s, e, ccw) {
+    if (xyOn && this.canvas !== ov && r >= 3.8 && r <= 9 && (this.fillStyle === '#ffffff' || this.fillStyle === '#fff')) {
+      padTips.push({ x, y });
+    }
+    return origArc.apply(this, arguments);
+  };
+
+  function applyDJEffects(normX, normY) {
+    const cutVal = Math.round((150 + normY * 7350) / 50) * 50;
+    const delVal = Number((normX * 0.8).toFixed(2));
+    const resVal = Number((2 + Math.sin(normY * Math.PI) * 10).toFixed(1));
+
+    const elCut = document.getElementById('sp-cut');
+    const elDel = document.getElementById('sp-del');
+    const elRes = document.getElementById('sp-res');
+
+    if (elCut && Number(elCut.value) !== cutVal) { elCut.value = cutVal; elCut.dispatchEvent(new Event('input')); }
+    if (elDel && Number(elDel.value) !== delVal) { elDel.value = delVal; elDel.dispatchEvent(new Event('input')); }
+    if (elRes && Number(elRes.value) !== resVal) { elRes.value = resVal; elRes.dispatchEvent(new Event('input')); }
+  }
+
+  function drawXYLoop() {
+    const mainC = document.getElementById('c');
+    if (mainC && (ov.width !== mainC.width || ov.height !== mainC.height)) {
+      ov.width = mainC.width;
+      ov.height = mainC.height;
+    }
+    octx.clearRect(0, 0, ov.width, ov.height);
+
+    if (xyOn && ov.width > 0) {
+      const w = ov.width, h = ov.height;
+      const padX = Math.max(24, w * 0.04);
+      const padY = h * 0.22;
+      const padW = Math.min(340, w * 0.38);
+      const padH = h * 0.48;
+
+      const inside = padTips.filter(p => p.x >= padX && p.x <= padX + padW && p.y >= padY && p.y <= padY + padH);
+      if (inside.length > 0) {
+        const cx = inside.reduce((a, b) => a + b.x, 0) / inside.length;
+        const cy = inside.reduce((a, b) => a + b.y, 0) / inside.length;
+        const nx = Math.max(0, Math.min(1, (cx - padX) / padW));
+        const ny = Math.max(0, Math.min(1, 1 - (cy - padY) / padH));
+        cursor = { x: cx, y: cy, nx, ny };
+        applyDJEffects(nx, ny);
+      }
+
+      octx.save();
+      octx.strokeStyle = '#22d3ee';
+      octx.shadowColor = '#06b6d4';
+      octx.shadowBlur = 12;
+      octx.fillStyle = 'rgba(6, 182, 212, 0.12)';
+      octx.lineWidth = 2.5;
+      octx.fillRect(padX, padY, padW, padH);
+      octx.strokeRect(padX, padY, padW, padH);
+
+      octx.shadowBlur = 0;
+      octx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
+      octx.lineWidth = 1.2;
+      for (let i = 1; i < 4; i++) {
+        octx.beginPath();
+        octx.moveTo(padX + (padW / 4) * i, padY); octx.lineTo(padX + (padW / 4) * i, padY + padH);
+        octx.moveTo(padX, padY + (padH / 4) * i); octx.lineTo(padX + padW, padY + (padH / 4) * i);
+        octx.stroke();
+      }
+
+      octx.fillStyle = '#67e8f9';
+      octx.font = 'bold 16px monospace';
+      octx.textAlign = 'left';
+      octx.fillText('🎛️ DJ XY-PAD', padX + 12, padY + 24);
+      octx.fillStyle = 'rgba(165, 243, 252, 0.85)';
+      octx.font = '13px monospace';
+      octx.fillText('↕ FILTER  ↔ ECHO', padX + 12, padY + padH - 12);
+
+      if (cursor) {
+        octx.strokeStyle = '#ffffff';
+        octx.shadowColor = '#22d3ee';
+        octx.shadowBlur = 16;
+        octx.lineWidth = 2;
+
+        octx.beginPath();
+        octx.moveTo(padX, cursor.y); octx.lineTo(padX + padW, cursor.y);
+        octx.moveTo(cursor.x, padY); octx.lineTo(cursor.x, padY + padH);
+        octx.stroke();
+
+        octx.beginPath();
+        octx.arc(cursor.x, cursor.y, 18, 0, Math.PI * 2);
+        octx.stroke();
+
+        const curCut = document.getElementById('sp-cut')?.value || '';
+        const curDel = Math.round((document.getElementById('sp-del')?.value || 0) * 100);
+        octx.fillStyle = '#ffffff';
+        octx.font = 'bold 14px monospace';
+        octx.fillText(curCut + 'Hz | ' + curDel + '%', Math.min(padX + padW - 115, cursor.x + 16), Math.max(padY + 42, cursor.y - 14));
+      }
+      octx.restore();
+    }
+    padTips = [];
+    requestAnimationFrame(drawXYLoop);
+  }
+  requestAnimationFrame(drawXYLoop);
+
+  xyBtn.onclick = () => {
+    xyOn = !xyOn;
+    xyBtn.textContent = '🎛️ XY-PAD: ' + (xyOn ? 'ON' : 'OFF');
+    xyBtn.classList.toggle('on', xyOn);
+    if (!xyOn) cursor = null;
+  };
+})();
+</script>
 </body>
 </html>

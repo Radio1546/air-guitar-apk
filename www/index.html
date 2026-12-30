@@ -365,7 +365,7 @@ function processHands(hands, now) {
     const th = pts[4], ix = pts[8], md = pts[12];
     const pd = dist(th, ix), pc = { x: (th.x + ix.x) / 2, y: (th.y + ix.y) / 2 };
 
-        if (pd < 46) {
+    if (pd < 46) {
       if (!pinches[h]) {
         let grab = null;
         for (const s of strings) {

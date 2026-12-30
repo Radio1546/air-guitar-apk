@@ -514,7 +514,7 @@ document.getElementById('start-btn').onclick = async () => {
     while (!window.__MP) await new Promise(r => setTimeout(r, 50));
     const { HandLandmarker, FilesetResolver, cdn } = window.__MP;
     const vision = await FilesetResolver.forVisionTasks(cdn + '/wasm');
-    const modelUrl = ['https://storage', 'googleapis', 'com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'].join('.');
+    const modelUrl = 'https://storage.' + 'googleapis.' + 'com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
     const detector = await HandLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetPath: modelUrl, delegate: 'GPU' },
       runningMode: 'VIDEO', numHands: 2
@@ -532,7 +532,11 @@ document.getElementById('start-btn').onclick = async () => {
         ctx.save(); ctx.translate(cw, 0); ctx.scale(-1, 1); ctx.drawImage(vid, x, y, w, h); ctx.restore();
         ctx.fillStyle = 'rgba(4,7,17,0.32)'; ctx.fillRect(0, 0, cw, ch);
 
-        if (now - lastAi > 16) { lastAi = now; lms = detector.detectForVideo(vid, now).landmarks || []; }
+        if (now - lastAi > 16) {
+          lastAi = now;
+          const res = detector.detectForVideo(vid, performance.now());
+          lms = (res && res.landmarks) ? res.landmarks : [];
+        }
         const pts = lms.map(hand => hand.map(p => ({ x: x + (1 - p.x) * w, y: y + p.y * h, z: p.z || 0 })));
         const fists = processHands(pts, now);
         drawStrings(now);

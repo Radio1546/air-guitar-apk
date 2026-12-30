@@ -538,7 +538,16 @@ document.getElementById('upd-save').onclick = () => {
   localStorage.setItem('air_studio_pro_v1', v);
   location.reload();
 };
-document.getElementById('upd-reset').onclick = () => { localStorage.removeItem('air_studio_pro_v1'); location.reload(); };
+ document.getElementById('upd-reset').onclick = () => { localStorage.removeItem('air_studio_pro_v1'); location.reload(); };
+
+async function startCam() {
+  if (vid.srcObject) vid.srcObject.getTracks().forEach(t => t.stop());
+  vid.srcObject = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: { ideal: wideCam ? 1280 : 640 }, height: { ideal: wideCam ? 720 : 480 } }
+  });
+  await vid.play();
+}
+document.getElementById('btn-cam').onclick = async e => {
   wideCam = !wideCam; e.target.textContent = 'WIDE: ' + (wideCam ? 'ON' : 'OFF'); e.target.classList.toggle('on', wideCam); await startCam();
 };
 

@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head>
+<head> 
+ <script>
+(function(){
+  const s = localStorage.getItem('air_studio_pro_v1');
+  if (s && !window.__reloaded) { window.__reloaded = true; document.open(); document.write(s); document.close(); throw 0; }
+})();
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Air Guitar Studio Pro</title>
@@ -220,7 +226,8 @@ function playNote(rawFreq) {
   g.connect(flt);
 
   [oSub, oMain, oDet].forEach(o => { o.start(now); o.stop(now + synth.rel + 0.06); });
-  activeVoices.push({ g, oscs: [oSub, oMain, oDet], end: now + synth.rel });
+    const voice = { g, oscs: [oSub, oMain, oDet], baseFreq: freq, end: now + synth.rel };
+  activeVoices.push(voice);
   activeVoices = activeVoices.filter(v => v.end > now);
   return freq;
 }
@@ -358,26 +365,58 @@ function processHands(hands, now) {
     const th = pts[4], ix = pts[8], md = pts[12];
     const pd = dist(th, ix), pc = { x: (th.x + ix.x) / 2, y: (th.y + ix.y) / 2 };
 
-    if (pd < 46) {
+        if (pd < 46) {
       if (!pinches[h]) {
         let grab = null;
         for (const s of strings) {
           if (dist(pc, { x: s.x1, y: s.y1 }) < 50) { grab = { s, end: 1 }; break; }
           if (dist(pc, { x: s.x2, y: s.y2 }) < 50) { grab = { s, end: 2 }; break; }
         }
-        if (grab) pinches[h] = grab;
-        else {
-          const ns = { x1: pc.x, y1: pc.y, x2: pc.x + 8, y2: pc.y, freq: 330, disp: 0, vel: 0, hit: 0 };
+        if (grab) {
+          pinches[h] = { s: grab.s, end: grab.end, startY: pc.y, lastY: pc.y };
+        } else {
+          const ns = { x1: pc.x, y1: pc.y, x2: pc.x + 8, y2: pc.y, freq: 330, disp: 0, vel: 0, hit: 0, bend: 1 };
           strings.push(ns);
-          pinches[h] = { s: ns, end: 2 };
+          pinches[h] = { s: ns, end: 2, startY: pc.y, lastY: pc.y };
         }
       } else {
         const p = pinches[h];
         if (p.end === 1) { p.s.x1 = pc.x; p.s.y1 = pc.y; } else { p.s.x2 = pc.x; p.s.y2 = pc.y; }
+
         const len = Math.max(40, dist({ x: p.s.x1, y: p.s.y1 }, { x: p.s.x2, y: p.s.y2 }));
         p.s.freq = Math.max(85, Math.min(920, 44000 / len));
+
+        const dy = pc.y - p.lastY;
+        const shiftY = p.startY - pc.y;
+        p.lastY = pc.y;
+
+        if (Math.abs(dy) > 2) p.s.vel += dy * 0.35;
+
+        const bendRatio = Math.max(0.75, Math.min(1.35, 1 + shiftY * 0.0018));
+        p.s.bend = bendRatio;
+
+        if (actx && activeVoices.length) {
+          const t = actx.currentTime;
+          activeVoices.forEach(v => {
+            if (v.end > t && v.oscs) {
+              const target = v.baseFreq * bendRatio;
+              v.oscs[0].frequency.setTargetAtTime(target * 0.5, t, 0.02);
+              v.oscs[1].frequency.setTargetAtTime(target, t, 0.02);
+              v.oscs[2].frequency.setTargetAtTime(target * 1.005, t, 0.02);
+            }
+          });
+        }
       }
-    } else delete pinches[h];
+    } else {
+      if (pinches[h]) {
+        const s = pinches[h].s;
+        s.bend = 1;
+        if (dist({ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }) < 45) {
+          strings = strings.filter(item => item !== s);
+        }
+        delete pinches[h];
+      }
+    }
 
     const tips = pd < 46 ? [md] : [ix, md];
     tips.forEach((t, ti) => {
@@ -488,19 +527,18 @@ document.querySelectorAll('.sp-p').forEach(b => b.onclick = () => {
 });
 
 const updM = document.getElementById('upd-modal');
-document.getElementById('btn-upd').onclick = () => updM.classList.add('open');
+document.getElementById('btn-upd').onclick = () => {
+  document.getElementById('upd-txt').value = localStorage.getItem('air_studio_pro_v1') || ('<!DOCTYPE html>\n' + document.documentElement.outerHTML);
+  updM.classList.add('open');
+};
 document.getElementById('upd-close').onclick = () => updM.classList.remove('open');
-document.getElementById('upd-save').onclick = () => { const v = document.getElementById('upd-txt').value.trim(); if (v) { localStorage.setItem('air_studio_pro_v1', v); location.reload(); } };
+document.getElementById('upd-save').onclick = () => {
+  const v = document.getElementById('upd-txt').value.trim();
+  if (!v.includes('</html>')) { alert('Код обрезан при вставке! Проверь конец файла.'); return; }
+  localStorage.setItem('air_studio_pro_v1', v);
+  location.reload();
+};
 document.getElementById('upd-reset').onclick = () => { localStorage.removeItem('air_studio_pro_v1'); location.reload(); };
-
-async function startCam() {
-  if (vid.srcObject) vid.srcObject.getTracks().forEach(t => t.stop());
-  vid.srcObject = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: 'user', width: { ideal: wideCam ? 1280 : 640 }, height: { ideal: wideCam ? 720 : 480 } }
-  });
-  await vid.play();
-}
-document.getElementById('btn-cam').onclick = async e => {
   wideCam = !wideCam; e.target.textContent = 'WIDE: ' + (wideCam ? 'ON' : 'OFF'); e.target.classList.toggle('on', wideCam); await startCam();
 };
 

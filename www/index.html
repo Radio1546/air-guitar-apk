@@ -1,12 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head> 
- <script>
-(function(){
-  const s = localStorage.getItem('air_studio_pro_v1');
-  if (s && !window.__reloaded) { window.__reloaded = true; document.open(); document.write(s); document.close(); throw 0; }
-})();
-</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Air Guitar Studio Pro</title>
@@ -528,17 +522,19 @@ document.querySelectorAll('.sp-p').forEach(b => b.onclick = () => {
 
 const updM = document.getElementById('upd-modal');
 document.getElementById('btn-upd').onclick = () => {
-  document.getElementById('upd-txt').value = localStorage.getItem('air_studio_pro_v1') || ('<!DOCTYPE html>\n' + document.documentElement.outerHTML);
+  document.getElementById('upd-txt').value = localStorage.getItem('air_studio_plugins') || '';
   updM.classList.add('open');
 };
 document.getElementById('upd-close').onclick = () => updM.classList.remove('open');
 document.getElementById('upd-save').onclick = () => {
-  const v = document.getElementById('upd-txt').value.trim();
-  if (!v.includes('</html>')) { alert('Код обрезан при вставке! Проверь конец файла.'); return; }
-  localStorage.setItem('air_studio_pro_v1', v);
+  localStorage.setItem('air_studio_plugins', document.getElementById('upd-txt').value);
   location.reload();
 };
- document.getElementById('upd-reset').onclick = () => { localStorage.removeItem('air_studio_pro_v1'); location.reload(); };
+document.getElementById('upd-reset').onclick = () => {
+  localStorage.removeItem('air_studio_plugins');
+  location.reload();
+};
+
 
 async function startCam() {
   if (vid.srcObject) vid.srcObject.getTracks().forEach(t => t.stop());
@@ -668,6 +664,166 @@ setInterval(() => {
     }
   } else if (spGain) stopSpring();
 }, 20);
+</script>
+<!-- === ДРАМ-МАШИНА + ВОЗДУШНЫЕ ТАРЕЛКИ === -->
+<script>
+(function() {
+  if (window.__drumsLoaded) return;
+  window.__drumsLoaded = true;
+
+  const st = { on: false, style: 'synthwave', bpm: 115, step: 0, timer: null };
+  const PATTERNS = {
+    chill:     { k: '1000000010100000', s: '0000100000001000', h: '1010101010101010' },
+    synthwave: { k: '1000100010001000', s: '0000100000001000', h: '0010001000100010' },
+    trap:      { k: '1000001000100000', s: '0000100000001000', h: '1111111111111111' },
+    dnb:       { k: '1000000000100000', s: '0000100000001000', h: '1010101010101010' }
+  };
+
+  const dBtn = document.createElement('button');
+  dBtn.className = 'btn';
+  dBtn.textContent = '🥁 DRUMS: OFF';
+  dBtn.style.cssText = 'position:fixed;bottom:48px;left:10px;z-index:110;border-color:#f59e0b;color:#fbbf24;';
+  document.body.appendChild(dBtn);
+
+  const dBox = document.createElement('div');
+  dBox.style.cssText = 'display:none;position:fixed;bottom:86px;left:10px;z-index:111;width:230px;background:rgba(9,14,26,0.94);border:1px solid #f59e0b;border-radius:10px;padding:10px;font:12px monospace;color:#e2e8f0;';
+  dBox.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+      <b style="color:#fbbf24;">🥁 РИТМ-МАШИНА</b>
+      <span id="dr-close" style="cursor:pointer;color:#94a3b8;">✕</span>
+    </div>
+    <select id="dr-style" class="sp-in" style="margin-bottom:8px;">
+      <option value="synthwave">🌆 Синтвейв (80s)</option>
+      <option value="chill">🪐 Космо-Чиллаут</option>
+      <option value="trap">🔥 808 Трэп</option>
+      <option value="dnb">⚡ Драм-н-Бэйс</option>
+    </select>
+    <div style="display:flex;justify-content:space-between;color:#94a3b8;margin-bottom:2px;">
+      <span>Темп (BPM)</span><span id="dr-bpm-v" style="color:#fbbf24;">115</span>
+    </div>
+    <input type="range" id="dr-bpm" class="sp-in" min="75" max="165" value="115">
+  `;
+  document.body.appendChild(dBox);
+
+  function hitDrum(type) {
+    if (typeof initAudio === 'function') initAudio();
+    if (!actx) return;
+    const t = actx.currentTime;
+    const out = masterGain || actx.destination;
+
+    if (type === 'kick') {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(140, t);
+      o.frequency.exponentialRampToValueAtTime(38, t + 0.14);
+      g.gain.setValueAtTime(0.75, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + 0.36);
+    } else if (type === 'snare' || type === 'hat' || type === 'crash') {
+      const len = type === 'crash' ? 0.65 : (type === 'snare' ? 0.18 : 0.05);
+      const buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const noise = actx.createBufferSource();
+      noise.buffer = buf;
+      const f = actx.createBiquadFilter();
+      f.type = type === 'snare' ? 'bandpass' : 'highpass';
+      f.frequency.value = type === 'snare' ? 1400 : (type === 'crash' ? 4500 : 7500);
+      const g = actx.createGain();
+      g.gain.setValueAtTime(type === 'hat' ? 0.16 : 0.38, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + len);
+      noise.connect(f); f.connect(g); g.connect(out);
+      noise.start(t);
+    }
+  }
+
+  function tick() {
+    if (!st.on) return;
+    const pat = PATTERNS[st.style];
+    const i = st.step % 16;
+    if (pat.k[i] === '1') hitDrum('kick');
+    if (pat.s[i] === '1') hitDrum('snare');
+    if (pat.h[i] === '1') hitDrum('hat');
+    if (typeof loopMode !== 'undefined' && loopMode && i % 4 === 0 && typeof strings !== 'undefined' && strings.length) {
+      const s = strings[(st.step / 4) % strings.length | 0];
+      s.vel = 15; s.hit = performance.now();
+      if (typeof playNote === 'function') s.cur = playNote(s.freq);
+    }
+    st.step++;
+  }
+
+  function restartTimer() {
+    clearInterval(st.timer);
+    if (st.on) st.timer = setInterval(tick, (60 / st.bpm / 4) * 1000);
+  }
+
+  dBtn.onclick = () => {
+    st.on = !st.on;
+    dBtn.textContent = '🥁 DRUMS: ' + (st.on ? 'ON' : 'OFF');
+    dBtn.classList.toggle('on', st.on);
+    dBox.style.display = st.on ? 'block' : 'none';
+    if (st.on) { st.step = 0; tick(); restartTimer(); }
+    else clearInterval(st.timer);
+  };
+  document.getElementById('dr-close').onclick = () => { dBox.style.display = 'none'; };
+  document.getElementById('dr-style').onchange = e => { st.style = e.target.value; };
+  document.getElementById('dr-bpm').oninput = e => {
+    st.bpm = Number(e.target.value);
+    document.getElementById('dr-bpm-v').textContent = st.bpm;
+    restartTimer();
+  };
+
+  let padCooldown = 0;
+  setInterval(() => {
+    if (!st.on || typeof canvas === 'undefined' || !ctx) return;
+    const w = canvas.width, r = Math.max(42, w * 0.055);
+    const pads = [
+      { x: r + 20, y: r + 75, label: '💥 CRASH' },
+      { x: w - r - 20, y: r + 75, label: '🔔 RIDE' }
+    ];
+    ctx.save();
+    pads.forEach(p => {
+      ctx.strokeStyle = '#fbbf24';
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fde047'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(p.label, p.x, p.y + 4);
+    });
+    ctx.restore();
+
+    if (typeof prevTips !== 'undefined' && Date.now() - padCooldown > 350) {
+      for (const k in prevTips) {
+        const pt = prevTips[k];
+        if (!pt) continue;
+        if (Math.hypot(pt.x - pads[0].x, pt.y - pads[0].y) < r || Math.hypot(pt.x - pads[1].x, pt.y - pads[1].y) < r) {
+          padCooldown = Date.now();
+          hitDrum('crash');
+          if (typeof spawnSparks === 'function') spawnSparks(pt.x, pt.y, '#fbbf24');
+          break;
+        }
+      }
+    }
+  }, 30);
+})();
+</script>
+
+<!-- === ЗАГРУЗЧИК БУДУЩИХ ПЛАГИНОВ ИЗ UPDATE === -->
+<div id="user-plugins"></div>
+<script>
+(function(){
+  const code = localStorage.getItem('air_studio_plugins');
+  if (code) {
+    const box = document.getElementById('user-plugins');
+    box.innerHTML = code;
+    box.querySelectorAll('script').forEach(oldS => {
+      const newS = document.createElement('script');
+      newS.textContent = oldS.textContent;
+      document.body.appendChild(newS);
+    });
+  }
+})();
 </script>
 </body>
 </html>

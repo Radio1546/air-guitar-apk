@@ -602,5 +602,72 @@ document.getElementById('start-btn').onclick = async () => {
   }
 };
 </script>
+<script>
+let spOsc1 = null, spOsc2 = null, spGain = null, spFlt = null;
+let spPrevY = null, spDisp = 0, spVel = 0;
+
+function startSpring(freq) {
+  initAudio();
+  const now = actx.currentTime;
+  spOsc1 = actx.createOscillator();
+  spOsc2 = actx.createOscillator();
+  spFlt = actx.createBiquadFilter();
+  spGain = actx.createGain();
+  spOsc1.type = synth.wave;
+  spOsc2.type = 'triangle';
+  spOsc1.frequency.setValueAtTime(freq, now);
+  spOsc2.frequency.setValueAtTime(freq * 0.5, now);
+  spFlt.type = 'bandpass';
+  spFlt.Q.value = 4.5;
+  spFlt.frequency.setValueAtTime(freq * 2, now);
+  spGain.gain.setValueAtTime(0.001, now);
+  spGain.gain.linearRampToValueAtTime(0.18, now + 0.05);
+  spOsc1.connect(spFlt); spOsc2.connect(spFlt);
+  spFlt.connect(spGain); spGain.connect(flt);
+  spOsc1.start(now); spOsc2.start(now);
+}
+
+function stopSpring() {
+  if (!spGain || !actx) return;
+  const now = actx.currentTime;
+  try {
+    spGain.gain.cancelScheduledValues(now);
+    spGain.gain.setTargetAtTime(0.0001, now, 0.06);
+    const o1 = spOsc1, o2 = spOsc2;
+    setTimeout(() => { try { o1.stop(); o2.stop(); } catch (e) {} }, 250);
+  } catch (e) {}
+  spOsc1 = spOsc2 = spGain = spFlt = null;
+  spPrevY = null;
+}
+
+setInterval(() => {
+  if (typeof pinches !== 'undefined' && pinches[0] && pinches[1]) {
+    const s0 = pinches[0].s, s1 = pinches[1].s;
+    if (s0 !== s1) {
+      strings = strings.filter(item => item !== s1);
+      pinches[1].s = s0; pinches[1].end = 2; pinches[0].end = 1;
+    }
+    const stretch = Math.hypot(s0.x2 - s0.x1, s0.y2 - s0.y1);
+    const my = (s0.y1 + s0.y2) / 2;
+    const rawFreq = Math.max(95, Math.min(950, 85 + stretch * 0.95));
+    const targetFreq = synth.scale !== 'free' ? quantize(rawFreq) : rawFreq;
+    s0.freq = targetFreq; s0.cur = targetFreq;
+    const shake = spPrevY !== null ? (my - spPrevY) : 0;
+    spPrevY = my;
+    spVel = (spVel - 0.22 * spDisp + shake * 0.65) * 0.86;
+    spDisp += spVel; s0.disp = spDisp;
+    if (!spGain) startSpring(targetFreq);
+    else if (actx) {
+      const t = actx.currentTime;
+      const energy = Math.min(1, Math.abs(spDisp) / 35 + Math.abs(shake) / 18);
+      const wobble = 1 + (spDisp * 0.0025);
+      spOsc1.frequency.setTargetAtTime(targetFreq * wobble, t, 0.02);
+      spOsc2.frequency.setTargetAtTime(targetFreq * 0.5 * wobble, t, 0.02);
+      spFlt.frequency.setTargetAtTime(targetFreq * (1.5 + energy * 4), t, 0.02);
+      spGain.gain.setTargetAtTime(0.12 + energy * 0.28, t, 0.025);
+    }
+  } else if (spGain) stopSpring();
+}, 20);
+</script>
 </body>
 </html>
